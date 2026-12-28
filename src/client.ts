@@ -1,10 +1,11 @@
 /// <reference lib="dom" />
-// Browser-only: the one module that runs in the page, not at build time.
+// Browser-only: runs in the page, not at build time.
+import { enablePopovers } from './popover.js';
 
 export interface BrokenLinkHintOptions {
   /**
    * Show a hint's popover when the mouse hovers it, in addition to click and
-   * tap. Set to `false` for click and tap only. Default: `true`.
+   * tap. Set to `false` to turn off hover. Default: `true`.
    */
   hover?: boolean;
   /**
@@ -13,6 +14,11 @@ export interface BrokenLinkHintOptions {
    * `0` to show it instantly. Default: `300`.
    */
   hoverDelay?: number;
+  /**
+   * Let the keyboard reach hints: each gets a tab stop, and its popover shows
+   * while it has focus. Default: `true`.
+   */
+  keyboard?: boolean;
   /**
    * Inject the default styles: the wavy underline, the `not-allowed` cursor
    * and the popover. Set to `false` to style `.broken-link-hint` and
@@ -47,6 +53,7 @@ ${SELECTOR} {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
   font-size: 0.875rem;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .broken-link-hint-popover-location {
   margin-bottom: 0.25rem;
@@ -89,6 +96,7 @@ function locationText(hint: Element): string {
  *
  * - **Mouse:** hover a hint to show it; click to pin it open.
  * - **Touch:** tap a hint to show it.
+ * - **Keyboard:** Tab to a hint to show it; Enter or Space toggles it.
  * - Tap it again, tap elsewhere, scroll, or press Escape to dismiss.
  *
  * Call once in the browser, in VitePress from your theme's `enhanceApp`:
@@ -112,7 +120,7 @@ function locationText(hint: Element): string {
 export function enableBrokenLinkHints(options: BrokenLinkHintOptions = {}): () => void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return () => {};
 
-  const { hover = true, hoverDelay = 300, injectStyles = true } = options;
+  const { hover = true, hoverDelay = 300, keyboard = true, injectStyles = true } = options;
 
   if (!document.getElementById(STYLE_ID)) {
     const style = document.createElement('style');
@@ -127,122 +135,24 @@ export function enableBrokenLinkHints(options: BrokenLinkHintOptions = {}): () =
     document.head.appendChild(style);
   }
 
-  let popover: HTMLElement | null = null;
-  let anchor: Element | null = null;
-  let pinned = false;
-  // A hint the mouse is resting on, waiting out `hoverDelay`.
-  let pending: Element | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const close = (): void => {
-    clearTimeout(timer);
-    pending = null;
-    popover?.remove();
-    popover = null;
-    anchor = null;
-    pinned = false;
-  };
-
-  const open = (hint: Element): void => {
-    close();
-    anchor = hint;
-
-    const el = document.createElement('div');
-    el.className = 'broken-link-hint-popover';
-    el.setAttribute('role', 'tooltip');
-    const location = locationText(hint);
-    if (location) {
-      const where = document.createElement('div');
-      where.className = 'broken-link-hint-popover-location';
-      where.textContent = location;
-      el.append(where);
-    }
-    const message = document.createElement('div');
-    appendWithCode(message, hint.getAttribute('data-broken-link-hint') ?? '');
-    el.append(message);
-
-    // Measure before placing: hidden but laid out.
-    el.style.visibility = 'hidden';
-    document.body.appendChild(el);
-    const rect = hint.getBoundingClientRect();
-    const margin = 8;
-    const docWidth = document.documentElement.clientWidth;
-    const left = Math.min(
-      Math.max(rect.left + window.scrollX + rect.width / 2 - el.offsetWidth / 2, margin),
-      Math.max(margin, docWidth - el.offsetWidth - margin) + window.scrollX,
-    );
-    // Prefer above the hint; flip below when there isn't room.
-    const above = rect.top - el.offsetHeight - margin;
-    const top = above >= margin ? above : rect.bottom + margin;
-    el.style.left = `${left}px`;
-    el.style.top = `${top + window.scrollY}px`;
-    el.style.visibility = '';
-    popover = el;
-  };
-
-  const hintFor = (event: Event): Element | null => (event.target as Element | null)?.closest?.(SELECTOR) ?? null;
-
-  const onClick = (event: Event): void => {
-    const hint = hintFor(event);
-    if (!hint) {
-      // Clicks inside the popover (to select its text) keep it open.
-      if (!popover?.contains(event.target as Node)) close();
-      return;
-    }
-    // Clicking a pinned hint toggles it off; clicking one that is only
-    // showing because of hover pins it open instead.
-    if (hint === anchor) {
-      if (pinned) close();
-      else pinned = true;
-      return;
-    }
-    // A hint inside a link shouldn't navigate on the tap that reveals it.
-    event.preventDefault();
-    open(hint);
-    pinned = true;
-  };
-
-  const onPointerOver = (event: Event): void => {
-    // Touch and pen also emit pointer-over just before a tap; only a real
-    // mouse hover should open on its own.
-    if ((event as PointerEvent).pointerType !== 'mouse' || pinned) return;
-    const hint = hintFor(event);
-    if (!hint || hint === anchor || hint === pending) return;
-    if (hoverDelay <= 0) {
-      open(hint);
-      return;
-    }
-    close();
-    pending = hint;
-    timer = setTimeout(() => open(hint), hoverDelay);
-  };
-
-  const onPointerOut = (event: Event): void => {
-    const current = anchor ?? pending;
-    if ((event as PointerEvent).pointerType !== 'mouse' || pinned || !current) return;
-    const next = (event as PointerEvent).relatedTarget as Node | null;
-    if (next && current.contains(next)) return;
-    close();
-  };
-
-  const onKeydown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') close();
-  };
-
-  document.addEventListener('click', onClick);
-  document.addEventListener('keydown', onKeydown);
-  window.addEventListener('scroll', close, { passive: true });
-  if (hover) {
-    document.addEventListener('pointerover', onPointerOver);
-    document.addEventListener('pointerout', onPointerOut);
-  }
-
-  return () => {
-    close();
-    document.removeEventListener('click', onClick);
-    document.removeEventListener('keydown', onKeydown);
-    window.removeEventListener('scroll', close);
-    document.removeEventListener('pointerover', onPointerOver);
-    document.removeEventListener('pointerout', onPointerOut);
-  };
+  return enablePopovers({
+    selector: SELECTOR,
+    name: 'broken-link-hint-popover',
+    hover,
+    hoverDelay,
+    keyboard,
+    fill(hint, popover) {
+      const location = locationText(hint);
+      if (location) {
+        const where = document.createElement('div');
+        where.className = 'broken-link-hint-popover-location';
+        where.textContent = location;
+        popover.append(where);
+      }
+      const message = document.createElement('div');
+      appendWithCode(message, hint.getAttribute('data-broken-link-hint') ?? '');
+      popover.append(message);
+      return true;
+    },
+  });
 }

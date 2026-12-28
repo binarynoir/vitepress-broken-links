@@ -63,7 +63,7 @@ and the build log still tells you about it:
 ```
 
 With the client script, the text gets a wavy underline and a popover with the
-file, line and message on hover, click or tap, the same way
+file, line and message on hover, click, tap or keyboard focus, the same way
 [HTML Escape](https://github.com/binarynoir/vitepress-html-escape) hints work.
 
 A link counts as dead exactly when VitePress would call it dead: the plugin
@@ -149,7 +149,8 @@ export default {
 ```
 
 `enableBrokenLinkHints` takes the same options as HTML Escape's client:
-`hover` (default `true`), `hoverDelay` in milliseconds (default `300`) and
+`hover` (default `true`), `hoverDelay` in milliseconds (default `300`),
+`keyboard` (default `true`; a tab stop for each hint) and
 `injectStyles` (default `true`). Colors follow the VitePress theme and can be
 overridden with `--broken-link-hint-error`, `--broken-link-hint-popover-bg`,
 `--broken-link-hint-popover-fg` and `--broken-link-hint-popover-border`.
